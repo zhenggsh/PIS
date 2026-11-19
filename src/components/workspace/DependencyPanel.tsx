@@ -24,9 +24,9 @@ export function DependencyPanel({
   onRemove,
   onClose,
 }: DependencyPanelProps) {
-  // 前置任务可以是汇总节点（表示依赖其下全部工作完成）；后续任务不能是汇总节点
+  // 前置任务可以是汇总节点（表示依赖其下全部工作完成）；后续任务不能是汇总节点；初验点可作为后续以便配置其前级
   const predOptions = tasks.filter((task) => !task.isPreAccept);
-  const succOptions = tasks.filter((task) => task.taskType !== "SUMMARY" && !task.isPreAccept);
+  const succOptions = tasks.filter((task) => task.taskType !== "SUMMARY");
   const [predId, setPredId] = useState(predOptions[0]?.id ?? "");
   const [succId, setSuccId] = useState(succOptions[0]?.id ?? "");
   const [lagDays, setLagDays] = useState(0);

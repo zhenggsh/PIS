@@ -29,7 +29,9 @@ interface TaskTableProps {
   onChangeAssignee: (task: TaskView, assignee: string) => void;
   onChangePredecessors: (task: TaskView, ids: string[]) => void;
   onInsertSibling: (task: TaskView) => void;
+  onInsertChild: (task: TaskView) => void;
   onRenameAndInsertSibling?: (task: TaskView, name: string) => void;
+  onRenameAndInsertChild?: (task: TaskView, name: string) => void;
   onAddTask: () => void;
   onOpenDependencies: () => void;
 }
@@ -105,8 +107,8 @@ const LEGEND: { tone: RowTone; dot: string; label: string }[] = [
   { tone: "overdue", dot: "bg-danger", label: "已延期" },
 ];
 
-/** 计划调整的连带影响：高亮「序号 / 项目描述 / 起始时间 / 终止时间」四列 */
-const HIGHLIGHT_CELL = "bg-warn/[0.14] shadow-[inset_0_0_0_1px_rgba(251,191,36,0.42)]";
+/** 计划调整的连带影响：高亮「序号 / 项目描述 / 起始时间 / 终止时间」四列（仅填充，无边框） */
+const HIGHLIGHT_CELL = "bg-warn/[0.14]";
 
 function clampPct(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -149,12 +151,16 @@ export function TaskTable({
   onChangeAssignee,
   onChangePredecessors,
   onInsertSibling,
+  onInsertChild,
   onRenameAndInsertSibling,
+  onRenameAndInsertChild,
   onAddTask,
   onOpenDependencies,
 }: TaskTableProps) {
   const [editing, setEditing] = useState<{ taskId: string; field: EditField } | null>(null);
   const [depOpenId, setDepOpenId] = useState<string | null>(null);
+  /** 依赖面板打开期间的本地草稿；关闭时再一次性提交，避免勾选时反复刷新 */
+  const [depDraftIds, setDepDraftIds] = useState<string[] | null>(null);
   /** 行内「操作」下拉菜单（把 7 个动作收进菜单，portal + fixed 避免被滚动容器裁剪） */
   const [rowMenu, setRowMenu] = useState<{ taskId: string; x: number; y: number } | null>(null);
   /** 前级依赖面板的「按序号直接添加」输入 */
@@ -406,6 +412,54 @@ export function TaskTable({
     return !task.isKickoff && !task.isPreAccept;
   }
 
+  /** 初验点允许修改前级依赖；开工会仍锁定 */
+  function canEditPredecessors(task: TaskView): boolean {
+    return !task.isKickoff;
+  }
+
+  function flushDepDraft() {
+    if (!depOpenId || !depDraftIds) {
+      setDepOpenId(null);
+      setDepDraftIds(null);
+      return;
+    }
+    const task = tasks.find((item) => item.id === depOpenId);
+    const draft = depDraftIds;
+    setDepOpenId(null);
+    setDepDraftIds(null);
+    if (!task) return;
+    const same =
+      draft.length === task.predecessorIds.length &&
+      draft.every((id) => task.predecessorIds.includes(id));
+    if (!same) onChangePredecessors(task, draft);
+  }
+
+  function openDepPanel(task: TaskView) {
+    if (depOpenId === task.id) {
+      flushDepDraft();
+      return;
+    }
+    if (depOpenId) flushDepDraft();
+    setDepOpenId(task.id);
+    setDepDraftIds([...task.predecessorIds]);
+  }
+
+  function closeDepPanel(_task: TaskView) {
+    flushDepDraft();
+  }
+
+  function currentPredIds(task: TaskView): string[] {
+    if (depOpenId === task.id && depDraftIds) return depDraftIds;
+    return task.predecessorIds;
+  }
+
+  function currentPredCodes(task: TaskView): string[] {
+    if (depOpenId !== task.id || !depDraftIds) return task.predecessorCodes;
+    return depDraftIds
+      .map((id) => tasks.find((item) => item.id === id)?.wbsCode)
+      .filter((code): code is string => Boolean(code));
+  }
+
   function handleNameClick(task: TaskView) {
     if (!isEditable(task)) return;
     if (clickTimer.current !== null) {
@@ -437,7 +491,9 @@ export function TaskTable({
     });
   }
 
-  function commitEdit(value: string, insertSibling = false) {
+  type CommitExtra = "sibling" | "child" | "indent" | "outdent";
+
+  function commitEdit(value: string, extra?: CommitExtra) {
     const current = editing;
     setEditing(null);
     if (!current) return;
@@ -445,7 +501,7 @@ export function TaskTable({
     if (!task) return;
     const raw = value.trim();
     if (current.field === "name") {
-      if (insertSibling) {
+      if (extra === "sibling") {
         if (raw && raw !== task.name && onRenameAndInsertSibling) {
           onRenameAndInsertSibling(task, raw);
           return;
@@ -454,7 +510,18 @@ export function TaskTable({
         onInsertSibling(task);
         return;
       }
+      if (extra === "child") {
+        if (raw && raw !== task.name && onRenameAndInsertChild) {
+          onRenameAndInsertChild(task, raw);
+          return;
+        }
+        if (raw && raw !== task.name) onRename(task, raw);
+        onInsertChild(task);
+        return;
+      }
       if (raw && raw !== task.name) onRename(task, raw);
+      if (extra === "indent") onMove(task, "indent");
+      if (extra === "outdent") onMove(task, "outdent");
       return;
     }
     if (current.field === "assignee") {
@@ -480,9 +547,39 @@ export function TaskTable({
   }
 
   function togglePredecessor(task: TaskView, predId: string) {
-    const next = task.predecessorIds.includes(predId)
-      ? task.predecessorIds.filter((id) => id !== predId)
-      : [...task.predecessorIds, predId];
+    const current = currentPredIds(task);
+    const next = current.includes(predId)
+      ? current.filter((id) => id !== predId)
+      : [...current, predId];
+    if (depOpenId === task.id) {
+      setDepDraftIds(next);
+      return;
+    }
+    onChangePredecessors(task, next);
+  }
+
+  /** 依赖于显示顺序上一行 */
+  function dependOnPreviousRow(task: TaskView, prev: TaskView | undefined) {
+    if (!prev || !canEditPredecessors(task)) return;
+    const candidates = depCandidatesFor(task.id);
+    if (!candidates.some((item) => item.id === prev.id)) return;
+    const next = [prev.id];
+    if (depOpenId === task.id) {
+      setDepDraftIds(next);
+      return;
+    }
+    onChangePredecessors(task, next);
+  }
+
+  /** 与显示顺序上一行的前级依赖相同 */
+  function copyPreviousRowDeps(task: TaskView, prev: TaskView | undefined) {
+    if (!prev || !canEditPredecessors(task)) return;
+    const allowed = new Set(depCandidatesFor(task.id).map((item) => item.id));
+    const next = prev.predecessorIds.filter((id) => allowed.has(id));
+    if (depOpenId === task.id) {
+      setDepDraftIds(next);
+      return;
+    }
     onChangePredecessors(task, next);
   }
 
@@ -549,7 +646,8 @@ export function TaskTable({
       setDepQueryError(`未找到序号「${code}」`);
       return;
     }
-    if (task.predecessorIds.includes(hit.id)) {
+    const current = currentPredIds(task);
+    if (current.includes(hit.id)) {
       setDepQueryError(`${hit.wbsCode} 已经是前级依赖`);
       return;
     }
@@ -762,13 +860,22 @@ export function TaskTable({
             </tr>
           </thead>
           <tbody>
-            {visibleTasks.map((task) => {
+            {visibleTasks.map((task, rowIndex) => {
               const editable = isEditable(task);
+              const predEditable = canEditPredecessors(task);
               const tone = rowToneOf(task, today);
               const depOpen = depOpenId === task.id;
               const cyclic = depOpen ? cyclicCandidates(task.id) : new Set<string>();
-              const depCandidates = depOpen ? depCandidatesFor(task.id) : [];
+              const depCandidates = depOpen || predEditable ? depCandidatesFor(task.id) : [];
               const depVisible = depOpen ? depVisibleFor(depCandidates) : [];
+              const predIds = currentPredIds(task);
+              const predCodes = currentPredCodes(task);
+              const prevRow = rowIndex > 0 ? visibleTasks[rowIndex - 1] : undefined;
+              const canDependOnPrev =
+                predEditable &&
+                !!prevRow &&
+                depCandidatesFor(task.id).some((item) => item.id === prevRow.id);
+              const canCopyPrevDeps = predEditable && !!prevRow;
               const editingField = editing?.taskId === task.id ? editing.field : null;
               const hasChildren = tasks.some((item) => item.parentId === task.id);
               const isCollapsed = collapsedSummaryIds.has(task.id);
@@ -812,7 +919,7 @@ export function TaskTable({
                           defaultValue={task.name}
                           className="min-w-[190px]"
                           onCommit={commitEdit}
-                          enterAsInsertSibling
+                          nameShortcuts
                           onCancel={() => setEditing(null)}
                         />
                       ) : (
@@ -944,25 +1051,43 @@ export function TaskTable({
                       )}
                     </td>
                     <td className="px-2.5 py-1.5 align-middle whitespace-nowrap">
-                      {editable ? (
-                        <button
-                          type="button"
-                          className={`rounded px-1 font-mono text-[11px] hover:text-accent ${
-                            depOpen ? "bg-accent/15 text-accent" : ""
-                          }`}
-                          title="单击修改前级依赖"
-                          onClick={() => setDepOpenId(depOpen ? null : task.id)}
-                        >
-                          {task.predecessorCodes.length > 0 ? (
-                            task.predecessorCodes.join(", ")
-                          ) : (
-                            <span className="text-faint">—</span>
-                          )}
-                        </button>
-                      ) : task.predecessorCodes.length > 0 ? (
-                        <span className="font-mono text-[11px]">
-                          {task.predecessorCodes.join(", ")}
-                        </span>
+                      {predEditable ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            className={`rounded px-1 font-mono text-[11px] hover:text-accent ${
+                              depOpen ? "bg-accent/15 text-accent" : ""
+                            }`}
+                            title="单击修改前级依赖"
+                            onClick={() => openDepPanel(task)}
+                          >
+                            {predCodes.length > 0 ? (
+                              predCodes.join(", ")
+                            ) : (
+                              <span className="text-faint">—</span>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy || !canDependOnPrev}
+                            title="依赖于上一行"
+                            onClick={() => dependOnPreviousRow(task, prevRow)}
+                            className="rounded border border-line px-1 py-0.5 text-[10px] text-muted transition hover:border-accent/40 hover:text-accent disabled:opacity-30"
+                          >
+                            依赖上行
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy || !canCopyPrevDeps}
+                            title="与上行依赖相同"
+                            onClick={() => copyPreviousRowDeps(task, prevRow)}
+                            className="rounded border border-line px-1 py-0.5 text-[10px] text-muted transition hover:border-accent/40 hover:text-accent disabled:opacity-30"
+                          >
+                            同上行
+                          </button>
+                        </div>
+                      ) : predCodes.length > 0 ? (
+                        <span className="font-mono text-[11px]">{predCodes.join(", ")}</span>
                       ) : (
                         <span className="text-faint">—</span>
                       )}
@@ -1043,7 +1168,7 @@ export function TaskTable({
                                 </p>
                               ) : (
                                 depVisible.map((candidate) => {
-                                  const checked = task.predecessorIds.includes(candidate.id);
+                                  const checked = predIds.includes(candidate.id);
                                   // 汇总节点若包含当前任务自身，依赖它会形成自环
                                   const selfSummary =
                                     candidate.taskType === "SUMMARY" &&
@@ -1084,14 +1209,14 @@ export function TaskTable({
                               )}
                             </div>
                             <p className="mt-1 text-[11px] text-faint">
-                              勾选即保存；除开工会外每个任务至少需要 1 个前级依赖。可选择汇总节点，
-                              表示依赖其下全部工作完成。
+                              勾选仅改本地草稿，点「关闭」后一并保存并刷新。除开工会外每个任务至少需要 1
+                              个前级依赖。可选择汇总节点，表示依赖其下全部工作完成。
                             </p>
                           </div>
                           <button
                             type="button"
                             className="pis-btn px-2 py-1 text-xs"
-                            onClick={() => setDepOpenId(null)}
+                            onClick={() => closeDepPanel(task)}
                           >
                             关闭
                           </button>
@@ -1135,7 +1260,7 @@ function InlineInput({
   max,
   className = "",
   onCommit,
-  enterAsInsertSibling = false,
+  nameShortcuts = false,
   onCancel,
 }: {
   defaultValue: string;
@@ -1143,8 +1268,9 @@ function InlineInput({
   min?: number;
   max?: number;
   className?: string;
-  onCommit: (value: string, insertSibling?: boolean) => void;
-  enterAsInsertSibling?: boolean;
+  onCommit: (value: string, extra?: "sibling" | "child" | "indent" | "outdent") => void;
+  /** 名称列：Enter 插同级；Ctrl+Enter 插下一级；Tab / Shift+Tab 缩进 / 升级 */
+  nameShortcuts?: boolean;
   onCancel: () => void;
 }) {
   const cancelled = useRef(false);
@@ -1162,11 +1288,27 @@ function InlineInput({
       onClick={(event) => event.stopPropagation()}
       onMouseDown={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
-        if (event.key === "Enter") {
+        if (nameShortcuts && event.key === "Tab") {
+          event.preventDefault();
           handled.current = true;
-          onCommit(value, enterAsInsertSibling);
+          onCommit(value, event.shiftKey ? "outdent" : "indent");
           event.currentTarget.blur();
-        } else if (event.key === "Escape") {
+          return;
+        }
+        if (event.key === "Enter") {
+          event.preventDefault();
+          handled.current = true;
+          if (nameShortcuts && (event.ctrlKey || event.metaKey)) {
+            onCommit(value, "child");
+          } else if (nameShortcuts) {
+            onCommit(value, "sibling");
+          } else {
+            onCommit(value);
+          }
+          event.currentTarget.blur();
+          return;
+        }
+        if (event.key === "Escape") {
           cancelled.current = true;
           handled.current = true;
           event.currentTarget.blur();

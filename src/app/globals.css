@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* ============ PIS 主题令牌（科技感 / 深色 / 统一） ============ */
+/* ============ PIS 主题令牌（默认：蓝色底色） ============ */
 @theme {
   --color-bg: #050a14;
   --color-panel: #0b1424;
@@ -24,9 +24,73 @@
   --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, "Courier New", monospace;
 }
 
+/* 运行时通过 html[data-theme] 切换；与 @theme 同源令牌，供 body / 组件复用 */
+:root,
+html[data-theme="blue"] {
+  color-scheme: dark;
+  --color-bg: #050a14;
+  --color-panel: #0b1424;
+  --color-elevated: #101c31;
+  --color-line: #1d2c47;
+  --color-line-soft: #16233a;
+  --color-fg: #dce7f7;
+  --color-muted: #8296b6;
+  --color-faint: #5b6e8d;
+  --color-accent: #38bdf8;
+  --color-accent-2: #22d3ee;
+  --pis-glow-a: rgba(56, 189, 248, 0.12);
+  --pis-glow-b: rgba(34, 211, 238, 0.1);
+  --pis-selection: rgba(56, 189, 248, 0.32);
+  --pis-scroll-thumb: #24354f;
+  --pis-scroll-thumb-hover: #33486a;
+  --pis-wordmark-shadow: rgba(56, 189, 248, 0.35);
+  --pis-btn-primary-shadow: rgba(56, 189, 248, 0.8);
+}
+
+html[data-theme="white"] {
+  color-scheme: light;
+  --color-bg: #f5f7fb;
+  --color-panel: #ffffff;
+  --color-elevated: #eef2f8;
+  --color-line: #d5dee9;
+  --color-line-soft: #e6ebf3;
+  --color-fg: #1a2433;
+  --color-muted: #5b6b82;
+  --color-faint: #8a97ab;
+  --color-accent: #0284c7;
+  --color-accent-2: #0891b2;
+  --pis-glow-a: rgba(2, 132, 199, 0.08);
+  --pis-glow-b: rgba(8, 145, 178, 0.06);
+  --pis-selection: rgba(2, 132, 199, 0.22);
+  --pis-scroll-thumb: #c5d0e0;
+  --pis-scroll-thumb-hover: #a8b6ca;
+  --pis-wordmark-shadow: rgba(2, 132, 199, 0.25);
+  --pis-btn-primary-shadow: rgba(2, 132, 199, 0.45);
+}
+
+html[data-theme="gray"] {
+  color-scheme: dark;
+  --color-bg: #3a3f48;
+  --color-panel: #474d58;
+  --color-elevated: #525965;
+  --color-line: #646b78;
+  --color-line-soft: #575e6a;
+  --color-fg: #eef1f5;
+  --color-muted: #b7bec9;
+  --color-faint: #939ba8;
+  --color-accent: #7dd3fc;
+  --color-accent-2: #67e8f9;
+  --pis-glow-a: rgba(125, 211, 252, 0.1);
+  --pis-glow-b: rgba(103, 232, 249, 0.08);
+  --pis-selection: rgba(125, 211, 252, 0.28);
+  --pis-scroll-thumb: #6b7280;
+  --pis-scroll-thumb-hover: #9ca3af;
+  --pis-wordmark-shadow: rgba(125, 211, 252, 0.3);
+  --pis-btn-primary-shadow: rgba(125, 211, 252, 0.55);
+}
+
 @layer base {
   html {
-    color-scheme: dark;
     height: 100%;
   }
 
@@ -36,19 +100,19 @@
     color: var(--color-fg);
     font-family: var(--font-sans);
     background-image:
-      radial-gradient(900px 480px at 12% -8%, rgba(56, 189, 248, 0.12), transparent 60%),
-      radial-gradient(760px 420px at 88% -12%, rgba(34, 211, 238, 0.1), transparent 60%),
+      radial-gradient(900px 480px at 12% -8%, var(--pis-glow-a), transparent 60%),
+      radial-gradient(760px 420px at 88% -12%, var(--pis-glow-b), transparent 60%),
       linear-gradient(to bottom, rgba(255, 255, 255, 0.015), transparent 320px);
     background-attachment: fixed;
   }
 
   ::selection {
-    background: rgba(56, 189, 248, 0.32);
+    background: var(--pis-selection);
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: #24354f transparent;
+    scrollbar-color: var(--pis-scroll-thumb) transparent;
   }
 
   ::-webkit-scrollbar {
@@ -57,14 +121,14 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #24354f;
+    background: var(--pis-scroll-thumb);
     border-radius: 999px;
     border: 3px solid transparent;
     background-clip: content-box;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #33486a;
+    background: var(--pis-scroll-thumb-hover);
     background-clip: content-box;
   }
 
@@ -106,8 +170,8 @@
 
   .pis-btn-primary {
     @apply border-transparent bg-gradient-to-r from-accent to-accent-2 text-slate-950
-      shadow-[0_0_18px_-6px_rgba(56,189,248,0.8)]
       hover:from-accent-2 hover:to-accent hover:text-slate-950;
+    box-shadow: 0 0 18px -6px var(--pis-btn-primary-shadow);
   }
 
   .pis-btn-ghost {
@@ -131,7 +195,8 @@
   }
 
   .pis-glow {
-    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.24), 0 0 24px -8px rgba(56, 189, 248, 0.55);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 24%, transparent),
+      0 0 24px -8px color-mix(in srgb, var(--color-accent) 55%, transparent);
   }
 
   /* 字标：对「PIS」字母做渐变填充 + 辉光，不使用图形图标 */
@@ -140,6 +205,6 @@
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
-    filter: drop-shadow(0 0 16px rgba(56, 189, 248, 0.35));
+    filter: drop-shadow(0 0 16px var(--pis-wordmark-shadow));
   }
 }

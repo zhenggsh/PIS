@@ -10,6 +10,7 @@ export function Modal({
   children,
   footer,
   widthClass = "max-w-lg",
+  centered = false,
 }: {
   open: boolean;
   title: ReactNode;
@@ -18,6 +19,8 @@ export function Modal({
   children: ReactNode;
   footer?: ReactNode;
   widthClass?: string;
+  /** 垂直居中（删除确认等短对话框）；默认偏上，便于长内容滚动 */
+  centered?: boolean;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -32,11 +35,15 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/65 p-4 backdrop-blur-sm"
+      className={`fixed inset-0 z-50 flex justify-center overflow-y-auto bg-black/65 p-4 backdrop-blur-sm ${
+        centered ? "items-center" : "items-start"
+      }`}
       onMouseDown={onClose}
     >
       <div
-        className={`mt-[5vh] mb-8 w-full ${widthClass} rounded-xl border border-line bg-panel shadow-[0_24px_60px_-20px_rgba(0,0,0,0.9)]`}
+        className={`w-full ${widthClass} rounded-xl border border-line bg-panel shadow-[0_24px_60px_-20px_rgba(0,0,0,0.9)] ${
+          centered ? "my-auto" : "mt-[5vh] mb-8"
+        }`}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 border-b border-line-soft px-4 py-3">

@@ -14,7 +14,7 @@ function autoKey(): string {
   return `PIS-${Date.now().toString(36).toUpperCase().slice(-6)}`;
 }
 
-/** 新建项目：同时落两个锚点任务——开工会（起始）与初验点（目标） */
+/** 新建项目：落开工会 → 需求调研 → 功能设计 → 产品研发 → 初验点，并串成 FS 依赖链 */
 export async function createProjectAction(input: CreateProjectInput): Promise<ActionResult> {
   const name = input.name?.trim();
   if (!name) return fail("请填写项目名称");
@@ -41,30 +41,87 @@ export async function createProjectAction(input: CreateProjectInput): Promise<Ac
     },
   });
 
-  await db.task.create({
-    data: {
-      projectId: project.id,
+  const seedTasks = [
+    {
       wbsCode: "1",
       sortOrder: 0,
       name: "项目开工会",
       description: "项目启动会（起始里程碑，全项目第一个任务）",
-      taskType: "MILESTONE",
+      taskType: "MILESTONE" as const,
       durationDays: 0,
       isKickoff: true,
+      isPreAccept: false,
     },
-  });
-  await db.task.create({
-    data: {
-      projectId: project.id,
+    {
       wbsCode: "2",
       sortOrder: 1,
+      name: "需求调研",
+      description: "需求调研阶段",
+      taskType: "TASK" as const,
+      durationDays: 5,
+      isKickoff: false,
+      isPreAccept: false,
+    },
+    {
+      wbsCode: "3",
+      sortOrder: 2,
+      name: "功能设计",
+      description: "功能设计阶段",
+      taskType: "TASK" as const,
+      durationDays: 5,
+      isKickoff: false,
+      isPreAccept: false,
+    },
+    {
+      wbsCode: "4",
+      sortOrder: 3,
+      name: "产品研发",
+      description: "产品研发阶段",
+      taskType: "TASK" as const,
+      durationDays: 5,
+      isKickoff: false,
+      isPreAccept: false,
+    },
+    {
+      wbsCode: "5",
+      sortOrder: 4,
       name: "项目初验点",
       description: "项目初验（目标里程碑，排期锚点）",
-      taskType: "MILESTONE",
+      taskType: "MILESTONE" as const,
       durationDays: 0,
+      isKickoff: false,
       isPreAccept: true,
     },
-  });
+  ];
+
+  const createdIds: string[] = [];
+  for (const seed of seedTasks) {
+    const task = await db.task.create({
+      data: {
+        projectId: project.id,
+        wbsCode: seed.wbsCode,
+        sortOrder: seed.sortOrder,
+        name: seed.name,
+        description: seed.description,
+        taskType: seed.taskType,
+        durationDays: seed.durationDays,
+        isKickoff: seed.isKickoff,
+        isPreAccept: seed.isPreAccept,
+      },
+    });
+    createdIds.push(task.id);
+  }
+
+  for (let i = 1; i < createdIds.length; i += 1) {
+    await db.dependency.create({
+      data: {
+        projectId: project.id,
+        predId: createdIds[i - 1],
+        succId: createdIds[i],
+        lagDays: 0,
+      },
+    });
+  }
 
   const plan = await loadPlan(project.id);
   if (plan) await persistSchedule(computeSchedule(toSchedulerInput(plan)));

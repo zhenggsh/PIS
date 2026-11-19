@@ -306,7 +306,7 @@ export function TaskDialog({
 
         <div className="sm:col-span-2">
           <span className="pis-label">
-            前级依赖（除开工会 / 初验点外，任务必须有前级依赖；勾选多个表示需全部完成）
+            前级依赖（除开工会外，任务必须有前级依赖；初验点可配置前级；勾选多个表示需全部完成）
           </span>
           <div className="max-h-44 overflow-auto rounded-lg border border-line bg-elevated/40 p-2">
             {candidates.length === 0 ? (

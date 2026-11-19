@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Script from "next/script";
 import { Logo } from "@/components/ui/Logo";
+import { ThemeSwitcher } from "@/components/ui/ThemeSwitcher";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -17,8 +19,15 @@ const PRIMARY_NAV: ReadonlyArray<{ label: string; href?: string; active?: boolea
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="zh-CN">
+    <html lang="zh-CN" data-theme="blue" suppressHydrationWarning>
       <body className="flex min-h-dvh flex-col">
+        <Script
+          id="pis-theme-init"
+          strategy="beforeInteractive"
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem("pis-theme");if(t==="blue"||t==="white"||t==="gray")document.documentElement.dataset.theme=t;}catch(e){}})();`,
+          }}
+        />
         <header className="sticky top-0 z-40 border-b border-line/80 bg-bg/85 backdrop-blur">
           <div className="mx-auto w-full max-w-[1600px] px-4 py-2.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -60,7 +69,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 </nav>
               </div>
 
-              <div className="flex items-center justify-end">
+              <div className="flex items-center justify-end gap-2">
+                <ThemeSwitcher />
                 <details className="group relative">
                   <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl border border-line bg-panel/70 px-3 py-1.5 text-left transition hover:border-accent/30 hover:bg-panel">
                     <div className="grid size-9 place-items-center rounded-full bg-gradient-to-br from-accent/25 to-accent-2/20 font-semibold text-accent">

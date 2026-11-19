@@ -279,6 +279,54 @@ export function Workspace({ data }: { data: WorkspaceData }) {
     );
   }
 
+  /** Ctrl+Enter：在当前任务下增加下一级子任务 */
+  function handleInsertChild(task: TaskView) {
+    execute(
+      (acked) =>
+        createTaskAction({
+          projectId: project.id,
+          name: "新任务",
+          taskType: "TASK",
+          durationDays: 1,
+          parentTaskId: task.id,
+          acknowledgedIssueCodes: acked,
+        }),
+      (res) => {
+        setTab("table");
+        if (res.taskId) setAutoEditTaskId(res.taskId);
+        applyImpactHighlight(res, res.taskId ? [res.taskId] : []);
+      },
+    );
+  }
+
+  /** 行内改名后 Ctrl+Enter：先保存名称，再增加下一级 */
+  function handleRenameAndInsertChild(task: TaskView, name: string) {
+    execute(
+      async (acked) => {
+        const first = await updateTaskAction({
+          projectId: project.id,
+          taskId: task.id,
+          name,
+          acknowledgedIssueCodes: acked,
+        });
+        if (!first.ok) return first;
+        return createTaskAction({
+          projectId: project.id,
+          name: "新任务",
+          taskType: "TASK",
+          durationDays: 1,
+          parentTaskId: task.id,
+          acknowledgedIssueCodes: acked,
+        });
+      },
+      (res) => {
+        setTab("table");
+        if (res.taskId) setAutoEditTaskId(res.taskId);
+        applyImpactHighlight(res, res.taskId ? [res.taskId] : []);
+      },
+    );
+  }
+
   function confirmRemoveTask() {
     const task = removingTask;
     if (!task) return;
@@ -444,10 +492,12 @@ export function Workspace({ data }: { data: WorkspaceData }) {
           onProgress={handleQuickProgress}
           onRename={handleRename}
           onRenameAndInsertSibling={handleRenameAndInsertSibling}
+          onRenameAndInsertChild={handleRenameAndInsertChild}
           onChangeDuration={handleChangeDuration}
           onChangeAssignee={handleChangeAssignee}
           onChangePredecessors={handleChangePredecessors}
           onInsertSibling={handleInsertSibling}
+          onInsertChild={handleInsertChild}
           onAddTask={() => setDialog({ mode: "create" })}
           onOpenDependencies={() => setDepOpen(true)}
         />
@@ -512,6 +562,7 @@ export function Workspace({ data }: { data: WorkspaceData }) {
       {removingTask ? (
         <Modal
           open
+          centered
           title="删除任务"
           onClose={() => setRemovingTask(null)}
           footer={

@@ -119,20 +119,43 @@ export async function createTaskAction(input: CreateTaskInput): Promise<ActionRe
   const durationDays = isMilestone ? 0 : Math.max(1, Math.round(input.durationDays || 1));
   const predecessorIds = [...new Set(input.predecessorIds ?? [])].filter(Boolean);
   const lagDays = Math.round(input.lagDays ?? 0);
-  const insertAfterTaskId = input.insertAfterTaskId ?? null;
+  const parentTaskId = input.parentTaskId ?? null;
+  const insertAfterTaskId = parentTaskId ? null : (input.insertAfterTaskId ?? null);
   let createdId: string | null = null;
 
   const result = await runChange(input.projectId, {
-    action: insertAfterTaskId ? "TASK_INSERT_SIBLING" : "TASK_CREATE",
+    action: parentTaskId
+      ? "TASK_INSERT_CHILD"
+      : insertAfterTaskId
+        ? "TASK_INSERT_SIBLING"
+        : "TASK_CREATE",
     targetType: "Task",
-    targetId: insertAfterTaskId,
+    targetId: parentTaskId ?? insertAfterTaskId,
     acknowledgedIssueCodes: input.acknowledgedIssueCodes,
     mutate: async (tx) => {
       let parentId: string | null = null;
       let sortOrder: number;
       let autoPredId: string | null = null;
+      let promoteParentId: string | null = null;
 
-      if (insertAfterTaskId) {
+      if (parentTaskId) {
+        const parent = await tx.task.findFirst({
+          where: { id: parentTaskId, projectId: input.projectId },
+        });
+        if (!parent) throw new Error("父任务不存在");
+        if (parent.isKickoff || parent.isPreAccept) {
+          throw new Error("开工会与初验点不能作为父任务");
+        }
+        parentId = parent.id;
+        sortOrder = await tx.task.count({
+          where: { projectId: input.projectId, parentId: parent.id },
+        });
+        if (parent.taskType !== "SUMMARY") {
+          promoteParentId = parent.id;
+        } else {
+          autoPredId = await resolveAutoPredecessor(tx, input.projectId, parent.id);
+        }
+      } else if (insertAfterTaskId) {
         const anchor = await tx.task.findFirst({
           where: { id: insertAfterTaskId, projectId: input.projectId },
         });
@@ -172,15 +195,35 @@ export async function createTaskAction(input: CreateTaskInput): Promise<ActionRe
       });
       createdId = task.id;
 
+      if (promoteParentId) {
+        await tx.task.update({
+          where: { id: promoteParentId },
+          data: { taskType: "SUMMARY" },
+        });
+        await rewireDependenciesForPromotedSummary(
+          tx,
+          input.projectId,
+          promoteParentId,
+          task.id,
+        );
+      }
+
+      const existingPreds = await tx.dependency.findMany({
+        where: { projectId: input.projectId, succId: task.id },
+      });
       const predIds =
-        predecessorIds.length > 0 ? predecessorIds : autoPredId ? [autoPredId] : [];
+        predecessorIds.length > 0
+          ? predecessorIds
+          : existingPreds.length > 0
+            ? []
+            : autoPredId
+              ? [autoPredId]
+              : [];
       for (const predId of predIds) {
         if (predId === task.id) continue;
         const pred = await tx.task.findFirst({ where: { id: predId, projectId: input.projectId } });
         if (!pred) throw new Error("前级任务不存在或不属于该项目");
-        await tx.dependency.create({
-          data: { projectId: input.projectId, predId, succId: task.id, lagDays },
-        });
+        await ensureDependency(tx, input.projectId, predId, task.id, lagDays);
       }
 
       await renumberWbs(input.projectId, tx);

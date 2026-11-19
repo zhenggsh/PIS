@@ -59,6 +59,11 @@ export interface CreateTaskInput {
    * 传入后由服务端自动定位层级、追加序号，并默认继承前级依赖（满足 V1）。
    */
   insertAfterTaskId?: string | null;
+  /**
+   * 作为某任务的下一级子任务创建；若父节点尚非 SUMMARY，会提升为汇总并把原依赖边转接到新子任务。
+   * 与 insertAfterTaskId 互斥，同时传入时以 parentTaskId 为准。
+   */
+  parentTaskId?: string | null;
   acknowledgedIssueCodes?: string[];
 }
 
